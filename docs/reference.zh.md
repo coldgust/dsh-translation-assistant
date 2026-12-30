@@ -4,9 +4,13 @@
 
 | 文件 | 作用 |
 | --- | --- |
-| `host/index.js` | 宿主侧：注册 `/dsh-translation/api` JSON 路由和 `translation_assistant` 工具，校验请求，解析模型路由。 |
-| `host/engine.js` | 提示词构造、流式调用封装、重试、分批翻译（失败时逐段回退）、重译、片段与全文评分、图片 OCR。不依赖 Harness，可用假 LLM 流做单元测试。 |
-| `client.js` | 浏览器侧：`main` 页面、侧边栏入口图标、全部交互状态与渲染。 |
+| `src/host/index.ts` | 宿主侧：注册 `/dsh-translation/api` JSON 路由和 `translation_assistant` 工具，校验请求，解析模型路由。 |
+| `src/host/engine.ts` | 提示词构造、流式调用封装、重试、分批翻译（失败时逐段回退）、重译、片段与全文评分、图片 OCR。不依赖 Harness，可用假 LLM 流做单元测试。 |
+| `src/client/index.ts` | 浏览器入口：注册词典与 `main` / `sidebar.panellist` 两个 slot。 |
+| `src/client/locales.ts`、`src/client/styles.css` | 界面词典与样式表（构建时以文本内联）。 |
+| `src/client/core/*.ts` | 按功能拆分的纯函数：常量、API/工具、文档三向同步、历史与版本、文件导入导出、工作区辅助。 |
+| `src/client/components.tsx`、`src/client/page/TranslationPage.ts` | 叶子组件与主页面组件。 |
+| `lib/client.js`、`lib/index.js`、`lib/host/*.js` | 随 npm 包发布的构建产物。改完源码跑 `pnpm build`，用 `pnpm build:check` 校验是否过期。 |
 | `package.json` | bundle 声明：`dsh.bundle.patch` 指向自带的 `cordis.patch.yml`，`dsh.client` 声明浏览器侧入口与依赖的侧边栏包。 |
 | `cordis.patch.yml` | 插入宿主插件行。 |
 | `locale/en.json`、`locale/zh.json` | 插件管理器的标题与描述。 |
@@ -70,21 +74,22 @@
 
 ## 开发与验证
 
-本目录就是已安装的 bundle（档案直接链接到这里），改 `client.js` 会被热替换到已打开的页面；宿主侧改动需重启 Harness。
+本目录就是已安装的 bundle（档案直接链接到这里）。改 `src/` 后跑 `pnpm build`，`lib/client.js` 会被热替换到已打开的页面；宿主侧改动需重启 Harness。
 
 ```bash
-# 134 项单元/集成测试：引擎（翻译/重译/评分/OCR）、HTTP handler、模型目录发现与
-# 路由覆盖、工作区文件端点，以及用极简 React harness 渲染的页面（不需要浏览器）。
-node --test 'test/*.test.mjs'
+# 140 项单元/集成测试：137 项行为测试（引擎、HTTP handler、模型目录发现与路由覆盖、
+# 工作区端点、极简 React harness 渲染的页面）加 3 项构建产物守卫。
+pnpm check
 ```
 
 维护提示：
 
 - 页面会在请求前先按宿主限制做检查（400 片段 / 约 12 万字符），超限时给出本地化提示而不是发请求。
-- 模型发现走 `@deepseek-ai/dsh-llm` 的正式接口：`listProviders()` 列出已注册路由，再对每个 provider 调 `listModels(providerId)`；无参调用会抛 `NO_ADAPTER`，所以通用探测在现行宿主上发现不到任何模型。某个 provider 列举失败只记入 `modelFailures`，不影响其它。结果缓存 60 秒，`llm/adapters-updated` 时失效；只有请求带 `route` 时才触发发现。
+- 模型发现走 `@deepseek-ai/dsh-llm` 的正式接口：`listProviders()` 列出已注册路由，再对每个 provider 调 `listModels(providerId)`；无参调用会抛 `NO_ADAPTER`，所以通用探测在现行宿主上发现不到任何模型。某个 provider 列举失败只记入 `modelFailures`，不影响其它。结果缓存 60 秒，`llm/adapters-updated` 或 `llm/models-updated` 时失效；只有请求带 `route` 时才触发发现。
 - provider 多于一个时，下拉框按 provider 分组；`default` 项始终显示档案的默认模型，不受当前路由影响。
+- DSH 0.4 移除了 `Workspace.path`：工作区改为拥有一个默认环境，目录列表在 `registry.environments`。工作区注册表接口用 `environments.mainDirectory(workspace.defaultEnvironmentId)` 作为兼容的 `path` 返回，并接受该环境中的每个目录作为工作区根目录。
 - `.docx` 读取是一个小 ZIP 遍历器（中央目录 → 本地头 → `DecompressionStream(deflate-raw)`）加 `word/document.xml` 去标签，页眉页脚和批注不管。HTML 用正则解析，Node 测试环境也能跑。
-- 工作区服务（`host/workspace.js`）把每个路径都相对根目录解析并拒绝越界（含符号链接），读写白名单分开（写更严），尺寸与列表数量都有上限。
+- 工作区服务（`src/host/workspace.ts`）把每个路径都相对根目录解析并拒绝越界（含符号链接），读写白名单分开（写更严），尺寸与列表数量都有上限。
 - 评分默认隐藏是刻意设计：只有显式请求才获取。
 - 开机打开「最近使用」的文档；打开旧稿不更新时间，编辑才更新。
 - 历史裁剪先丢最旧的未置顶条目，置顶文档不会被预算挤掉。

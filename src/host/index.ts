@@ -568,7 +568,12 @@ function createHandler(ctx, engine, settings, catalog) {
   // projects the user added in the app. When it is mounted, plugin workspace
   // roots must come from it; when it is missing (slim compositions such as
   // `dsh web`), the endpoints keep their legacy behavior as a fallback.
-  const readWorkspaceRegistry = () => {
+  //
+  // DSH 0.4 removed `Workspace.path`: a workspace now owns a default
+  // environment whose first directory is where new sessions start. Keep the
+  // legacy `path` field on our wire response as that main directory, and
+  // accept every directory of the environment as a valid workspace root.
+  const readWorkspaceSnapshot = () => {
     // `ctx.get()` reads the host service store without an inject declaration
     // and without making the service a mandatory dependency; the property
     // form would throw for a plugin that does not declare `inject`.
@@ -582,22 +587,76 @@ function createHandler(ctx, engine, settings, catalog) {
       return { available: false, workspaces: [] };
     }
     try {
+      const environments = registry.environments;
       const workspaces = (registry.list() ?? [])
-        .map((entry) => ({
-          id: String(entry.id ?? ''),
-          title: String(entry.title ?? ''),
-          path: String(entry.path ?? ''),
-        }))
+        .map((entry) => {
+          const directories = [];
+          const addDirectory = (value) => {
+            if (typeof value === 'string' && value && !directories.includes(value)) {
+              directories.push(value);
+            }
+          };
+          // DSH 0.4+: read the workspace's default environment. `get()` gives
+          // the resource list; `mainDirectory()` is the documented main-folder
+          // accessor and wins the first position when both are available.
+          if (entry && typeof entry.defaultEnvironmentId === 'string' && environments) {
+            try {
+              const environment = typeof environments.get === 'function'
+                ? environments.get(entry.defaultEnvironmentId)
+                : undefined;
+              if (environment && Array.isArray(environment.resources)) {
+                for (const resource of environment.resources) {
+                  if (resource && resource.kind === 'dir') addDirectory(resource.path);
+                }
+              }
+            } catch {
+              // An unavailable environment is skipped below when it has no path.
+            }
+            try {
+              if (typeof environments.mainDirectory === 'function') {
+                const main = environments.mainDirectory(entry.defaultEnvironmentId);
+                if (typeof main === 'string' && main) {
+                  const existing = directories.indexOf(main);
+                  if (existing > 0) directories.splice(existing, 1);
+                  if (existing !== 0) directories.unshift(main);
+                }
+              }
+            } catch {
+              // Keep the resource order when mainDirectory cannot be read.
+            }
+          }
+          // Pre-0.4 registry shape (and test doubles) carry a single `path`.
+          if (directories.length === 0 && entry && typeof entry.path === 'string') {
+            addDirectory(entry.path);
+          }
+          return {
+            id: String(entry?.id ?? ''),
+            title: String(entry?.title ?? ''),
+            path: directories[0] ?? '',
+            directories,
+          };
+        })
         .filter((entry) => entry.id && entry.path);
       return { available: true, workspaces };
     } catch {
       return { available: false, workspaces: [] };
     }
   };
+  const readWorkspaceRegistry = () => {
+    const snapshot = readWorkspaceSnapshot();
+    return {
+      available: snapshot.available,
+      workspaces: snapshot.workspaces.map((entry) => ({
+        id: entry.id,
+        title: entry.title,
+        path: entry.path,
+      })),
+    };
+  };
   const assertWorkspaceRoot = (root) => {
-    const registry = readWorkspaceRegistry();
-    if (!registry.available) return;
-    if (typeof root !== 'string' || !registry.workspaces.some((entry) => entry.path === root)) {
+    const snapshot = readWorkspaceSnapshot();
+    if (!snapshot.available) return;
+    if (typeof root !== 'string' || !snapshot.workspaces.some((entry) => entry.directories.includes(root))) {
       const error = new Error('Root is not a registered Harness workspace.');
       error.status = 403;
       error.code = 'WORKSPACE_NOT_REGISTERED';
@@ -1060,16 +1119,21 @@ export function apply(ctx, config) {
     return value;
   };
 
-  // Adding a provider in Settings → Models re-registers adapter routes; drop
-  // the cached list so the page can offer the new model without a restart.
+  // Adding a provider in Settings → Models re-registers adapter routes, and a
+  // provider can also refresh its advertised catalog in place. Drop the cached
+  // list on either notification so the page can offer the new models without a
+  // restart.
   if (typeof ctx.on === 'function') {
-    try {
-      ctx.on('llm/adapters-updated', () => {
-        catalogCache = { at: 0, value: { models: [], failures: [] } };
-      });
-    } catch {
-      // Listening is an optimization; a Host without this event still works
-      // with the plain TTL.
+    const invalidateCatalog = () => {
+      catalogCache = { at: 0, value: { models: [], failures: [] } };
+    };
+    for (const event of ['llm/adapters-updated', 'llm/models-updated']) {
+      try {
+        ctx.on(event, invalidateCatalog);
+      } catch {
+        // Listening is an optimization; a Host without this event still works
+        // with the plain TTL.
+      }
     }
   }
 

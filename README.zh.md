@@ -33,6 +33,8 @@
 dsh plugin --profile web add dsh-translation-assistant
 ```
 
+需要 DeepSeek Harness 0.4（已在 0.4.0-rc.1 上验证）。
+
 或用图形界面：左侧栏「插件 → 添加插件」，填 `dsh-translation-assistant`，点「安装」再「立即启用」。
 
 本地目录、Git 地址、手工登记，以及升级与卸载：见 [docs/install.zh.md](docs/install.zh.md)。

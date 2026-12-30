@@ -33,6 +33,8 @@ One line from a terminal:
 dsh plugin --profile web add dsh-translation-assistant
 ```
 
+Requires DeepSeek Harness 0.4 (verified with 0.4.0-rc.1).
+
 Or from the GUI: **Plugins → Add plugin**, enter `dsh-translation-assistant`, press **Install**, then **Enable now**.
 
 Local checkout, Git address, manual registry, and upgrading or uninstalling: [docs/install.md](docs/install.md).

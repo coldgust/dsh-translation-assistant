@@ -4,7 +4,7 @@ The main README covers the one-line install (`dsh plugin --profile web add dsh-t
 
 ## A local directory (for hacking on it)
 
-Best if you intend to keep working on the code: edits to `client.js` are swapped into the open page by the artifact watcher, and Host changes apply after a restart.
+Best if you intend to keep working on the code: edit `src/`, run `pnpm build`, and `lib/client.js` is swapped into the open page by the artifact watcher; Host changes apply after a restart.
 
 1. Put the checkout somewhere you will not move it:
 

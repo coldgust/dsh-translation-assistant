@@ -1,6 +1,6 @@
 {
   "name": "dsh-translation-assistant",
-  "version": "1.20.0",
+  "version": "1.21.0",
   "description": "AI drafts, you review: text, files, screenshots, and whole folders translated with your guidelines attached; scores and comments become AI rewrites. An end-to-end AI translation workflow.",
   "license": "Apache-2.0",
   "author": "coldgust",
@@ -58,14 +58,15 @@
     "LICENSE"
   ],
   "devDependencies": {
-    "@deepseek-ai/cordis": "4.1.0",
-    "@deepseek-ai/dsh-client-locale": "0.2.2-rc.1",
-    "@deepseek-ai/dsh-client-ui-sidebar": "0.2.2-rc.1",
-    "@deepseek-ai/dsh-client-ui-slots": "0.2.2-rc.1",
-    "@deepseek-ai/dsh-client-ui-settings": "0.2.2-rc.1",
-    "@deepseek-ai/dsh-host-webserver": "0.2.2-rc.1",
-    "@deepseek-ai/dsh-llm": "0.2.2-rc.1",
-    "@deepseek-ai/dsh-package-manifest": "0.2.2-rc.1",
+    "@deepseek-ai/cordis": "4.3.0",
+    "@deepseek-ai/dsh-client-locale": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-sidebar": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-slots": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-settings": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-error": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-host-webserver": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-llm": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-package-manifest": "0.4.0-rc.1",
     "@standard-schema/spec": "^1.0.0",
     "@types/node": "^22.0.0",
     "@types/react": "^18.3.0",
@@ -74,7 +75,7 @@
   },
   "engines": {
     "node": ">=22.18.0",
-    "dsh": ">=0.2.0 <0.3.0"
+    "dsh": "^0.4.0-rc.1"
   },
   "dsh": {
     "bundle": {

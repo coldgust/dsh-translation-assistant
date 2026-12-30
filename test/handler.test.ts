@@ -63,6 +63,7 @@ function createHarness(options = {}) {
   const tools = [];
   const effects = [];
   const savedImages = [];
+  const listeners = new Map();
   const ctx = {
     llm,
     ...(options.workspaceRegistry ? { workspaceRegistry: options.workspaceRegistry } : {}),
@@ -124,10 +125,20 @@ function createHarness(options = {}) {
     effect(callback) {
       effects.push(callback());
     },
+    on(event, listener) {
+      const current = listeners.get(event) ?? [];
+      current.push(listener);
+      listeners.set(event, current);
+      return () => {
+        const entries = listeners.get(event) ?? [];
+        const index = entries.indexOf(listener);
+        if (index >= 0) entries.splice(index, 1);
+      };
+    },
   };
   apply(ctx, options.config ?? {});
   const route = [...routes.values()].find((entry) => entry.kind === 'prefix' && entry.path === '/dsh-translation/api');
-  return { routes, tools, llm, savedImages, handler: route && route.handler };
+  return { routes, tools, llm, savedImages, listeners, handler: route && route.handler };
 }
 
 /**
@@ -229,6 +240,21 @@ test('health lists the models the LLM registry advertises', async () => {
   ]);
   assert.deepEqual(response.json.modelFailures, []);
   assert.deepEqual(response.json.default, { provider: 'deepseek-account', model: 'deepseek-flash' });
+});
+
+test('health refreshes the model list when an adapter catalog changes', async () => {
+  const listing = { 'deepseek-account': ['deepseek-flash'] };
+  const harness = createHarness({ listing });
+  const before = await call(harness.handler, { method: 'GET', path: '/dsh-translation/api/health' });
+  assert.deepEqual(before.json.models.map((entry) => entry.model), ['deepseek-flash']);
+
+  listing['deepseek-account'].push('deepseek-pro');
+  const listeners = harness.listeners.get('llm/models-updated');
+  assert.equal(listeners.length, 1, 'the Host listens for provider catalog updates');
+  for (const listener of listeners) listener('deepseek-account');
+
+  const after = await call(harness.handler, { method: 'GET', path: '/dsh-translation/api/health' });
+  assert.deepEqual(after.json.models.map((entry) => entry.model), ['deepseek-flash', 'deepseek-pro']);
 });
 
 test('a provider whose listing fails does not hide the other providers', async () => {
@@ -591,6 +617,81 @@ test('workspace/registry lists the Harness workspaces when mounted', async () =>
     { id: 'w1', title: 'Docs', path: '/home/me/docs' },
     { id: 'w2', title: '', path: '/home/me/notes' },
   ]);
+});
+
+test('workspace/registry resolves the main directory of a DSH 0.4 environment', async () => {
+  const environments = new Map([
+    ['env-docs', {
+      resources: [
+        { kind: 'dir', path: '/home/me/docs-extra' },
+        { kind: 'dir', path: '/home/me/docs' },
+      ],
+    }],
+    ['env-notes', { resources: [{ kind: 'dir', path: '/home/me/notes' }] }],
+  ]);
+  const { handler } = createHarness({
+    workspaceRegistry: {
+      environments: {
+        get(id) {
+          return environments.get(id);
+        },
+        mainDirectory(id) {
+          if (id === 'env-docs') return '/home/me/docs';
+          if (id === 'env-notes') return '/home/me/notes';
+          throw new Error('unknown environment');
+        },
+      },
+      list() {
+        return [
+          { id: 'w1', title: 'Docs', defaultEnvironmentId: 'env-docs' },
+          { id: 'w2', title: '', defaultEnvironmentId: 'env-notes' },
+          { id: 'w3', title: 'Broken', defaultEnvironmentId: 'missing' },
+        ];
+      },
+    },
+  });
+  const response = await call(handler, { path: '/dsh-translation/api/workspace/registry', body: {} });
+  assert.equal(response.status, 200);
+  assert.equal(response.json.available, true);
+  assert.deepEqual(response.json.workspaces, [
+    { id: 'w1', title: 'Docs', path: '/home/me/docs' },
+    { id: 'w2', title: '', path: '/home/me/notes' },
+  ]);
+});
+
+test('workspace endpoints accept every directory of a DSH 0.4 environment', async () => {
+  const ws = await makeWorkspace();
+  try {
+    const secondary = path.join(ws.root, 'sub');
+    const { handler } = createHarness({
+      workspaceRegistry: {
+        environments: {
+          get() {
+            return {
+              resources: [
+                { kind: 'dir', path: ws.root },
+                { kind: 'dir', path: secondary },
+              ],
+            };
+          },
+          mainDirectory() {
+            return ws.root;
+          },
+        },
+        list() {
+          return [{ id: 'w1', title: 'Docs', defaultEnvironmentId: 'env-1' }];
+        },
+      },
+    });
+    const allowed = await call(handler, {
+      path: '/dsh-translation/api/workspace/list',
+      body: { root: secondary },
+    });
+    assert.equal(allowed.status, 200);
+    assert.equal(allowed.json.root, secondary);
+  } finally {
+    await ws.cleanup();
+  }
 });
 
 test('workspace endpoints refuse roots outside the registry when mounted', async () => {

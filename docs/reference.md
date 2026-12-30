@@ -4,9 +4,13 @@
 
 | File | Role |
 | --- | --- |
-| `host/index.js` | Host half: registers the `/dsh-translation/api` JSON route and the `translation_assistant` Agent tool, validates requests, resolves the model route. |
-| `host/engine.js` | Prompt construction, streaming completion wrapper, retries, batched translation with per-segment fallback, retranslation, segment/document scoring, image OCR. No Harness imports, so it is unit-testable with a fake LLM stream. |
-| `client.js` | Browser half: the `main` page, the sidebar panel icon, all interaction state and rendering. |
+| `src/host/index.ts` | Host half: registers the `/dsh-translation/api` JSON route and the `translation_assistant` Agent tool, validates requests, resolves the model route. |
+| `src/host/engine.ts` | Prompt construction, streaming completion wrapper, retries, batched translation with per-segment fallback, retranslation, segment/document scoring, image OCR. No Harness imports, so it is unit-testable with a fake LLM stream. |
+| `src/client/index.ts` | Browser entry: registers dictionaries and the `main` / `sidebar.panellist` slots. |
+| `src/client/locales.ts`, `src/client/styles.css` | UI dictionaries and the stylesheet (inlined as text at build time). |
+| `src/client/core/*.ts` | Pure helpers by function: constants, API/utils, document sync, history/versions, file import-export, workspace helpers. |
+| `src/client/components.tsx`, `src/client/page/TranslationPage.ts` | Leaf components and the main page component. |
+| `lib/client.js`, `lib/index.js`, `lib/host/*.js` | Built artifacts shipped in the npm package. Regenerate with `pnpm build`, verify with `pnpm build:check`. |
 | `package.json` | Bundle declaration: `dsh.bundle.patch` points at the shipped `cordis.patch.yml`, `dsh.client` names the browser entry and the sidebar package it injects into. |
 | `cordis.patch.yml` | Inserts the Host plugin row. |
 | `locale/en.json`, `locale/zh.json` | Plugin Manager title and description, in English and Chinese. |
@@ -70,23 +74,23 @@ History, edits, and preferences never leave the browser; only the text being tra
 
 ## Development and verification
 
-This directory is the installed bundle (the profile links it), so `client.js` is hot-swapped into the open page; Host changes need a Harness restart.
+This directory is the installed bundle (the profile links it). Edit `src/`, run `pnpm build`, and `lib/client.js` is hot-swapped into the open page; Host changes need a Harness restart.
 
 ```bash
-# 134 unit/integration tests: engine (translation/retranslation/scoring/OCR),
-# the HTTP handler, model-catalog discovery and route overrides, the workspace
-# file endpoints, and the page rendered through a minimal React harness (no
-# browser needed).
-node --test 'test/*.test.mjs'
+# 140 unit/integration tests: 137 behaviour tests (engine, HTTP handler,
+# model-catalog discovery and route overrides, workspace endpoints, and the
+# page rendered through a minimal React harness) plus 3 build-artifact guards.
+pnpm check
 ```
 
 Notes for maintainers:
 
 - The page pre-checks the Host limits (400 segments / about 120,000 characters) and explains an oversized document before a request is sent.
-- Model discovery uses the documented `@deepseek-ai/dsh-llm` registry: `listProviders()` names the registered routes, then `listModels(providerId)` asks each adapter what it serves. Calling `listModels` with no argument throws `NO_ADAPTER`, so a generic probe finds nothing on a current Host. One provider whose listing fails is reported in `modelFailures` and does not hide the others. Results are cached for 60 seconds and dropped on `llm/adapters-updated`; discovery only runs for requests that carry a `route`.
+- Model discovery uses the documented `@deepseek-ai/dsh-llm` registry: `listProviders()` names the registered routes, then `listModels(providerId)` asks each adapter what it serves. Calling `listModels` with no argument throws `NO_ADAPTER`, so a generic probe finds nothing on a current Host. One provider whose listing fails is reported in `modelFailures` and does not hide the others. Results are cached for 60 seconds and dropped on `llm/adapters-updated` or `llm/models-updated`; discovery only runs for requests that carry a `route`.
 - The picker groups candidates by provider once more than one is visible; the `default` entry always names the profile default, regardless of the route in use.
+- DSH 0.4 removed `Workspace.path`: a workspace owns a default environment whose directories are listed in `registry.environments`. The workspace registry endpoint reports `environments.mainDirectory(workspace.defaultEnvironmentId)` as `path` for compatibility, and every directory in that environment is accepted as a workspace root.
 - `.docx` reading is a small ZIP walker (central directory → local header → `DecompressionStream('deflate-raw')`) plus a tag stripper for `word/document.xml`; headers, footers, and comments are ignored. HTML reading is regex-based so it runs in the Node test harness.
-- The workspace service (`host/workspace.js`) resolves every path against the root and rejects escapes (symlinks included), whitelists extensions tighter for writes than reads, and caps sizes and listing results.
+- The workspace service (`src/host/workspace.ts`) resolves every path against the root and rejects escapes (symlinks included), whitelists extensions tighter for writes than reads, and caps sizes and listing results.
 - Scores are hidden on every mount by design; only an explicit score request reveals them.
 - A fresh boot opens the most recently used document. Loading an entry never bumps its timestamp; editing does.
 - History pruning drops the oldest unpinned entries first, so pinned documents survive the budgets.
